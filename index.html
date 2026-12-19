@@ -49,6 +49,10 @@ td.rec{font-family:var(--display);font-weight:700;font-size:20px}
 .side.w{color:var(--win);font-weight:600}
 .loc{font-size:12px;color:var(--muted);margin-top:2px}
 .gname{font-family:var(--display);font-weight:700;text-transform:uppercase;letter-spacing:.06em;font-size:13px;color:var(--accent)}
+.jersey{display:inline-flex;align-items:center;gap:5px;margin-left:8px;font-size:12px;font-weight:500;color:var(--muted)}
+.jersey i{width:11px;height:11px;border-radius:3px;border:1px solid var(--muted);display:inline-block}
+.jersey.white i{background:#fff}
+.jersey.blue i{background:#1f5fbf;border-color:#1f5fbf}
 .status{font-size:12px;color:var(--muted);text-align:right;min-width:44px}
 .off{padding:12px 14px;color:var(--muted)}
 footer{color:var(--muted);font-size:13px}
@@ -72,6 +76,7 @@ footer{color:var(--muted);font-size:13px}
 
   <section>
     <h2>Schedule &amp; Results</h2>
+    <p class="note" style="margin:0 0 12px">Jersey colors: the first team listed wears white, the second team wears blue.</p>
     <div class="weeks" id="weeks"></div>
   </section>
 
@@ -145,6 +150,9 @@ const PLAYOFFS = [
 ];
 
 const played = g => g.as!=null && g.bs!=null;
+// Jersey colors shown for unplayed games from this date on: first team white, second team blue.
+const JERSEYS_FROM = "2026-12-19";
+const jersey = c => `<span class="jersey ${c.toLowerCase()}"><i></i>${c}</span>`;
 
 function standings(){
   const s = Object.fromEntries(TEAMS.map(t=>[t,{team:t,w:0,l:0,t:0,pf:0,pa:0}]));
@@ -172,11 +180,11 @@ function render(){
     const done = wk.games.every(played);
     const pill = done ? `<span class="pill">Final</span>` : (i===nextIdx ? `<span class="pill next">Up next</span>` : `<span class="pill">${wk.round||"Upcoming"}</span>`);
     const games = wk.games.map(g=>{
-      const p=played(g), aw=p&&g.as>g.bs, bw=p&&g.bs>g.as;
+      const p=played(g), aw=p&&g.as>g.bs, bw=p&&g.bs>g.as, j=!p&&wk.date>=JERSEYS_FROM;
       return `<div class="game"><div class="time">${g.t} PM</div><div class="match">
         ${g.name?`<div class="gname">${g.name}</div>`:""}
-        <div class="side${aw?" w":""}"><span>${g.a}</span><span class="s">${p?g.as:""}</span></div>
-        <div class="side${bw?" w":""}"><span>${g.b}</span><span class="s">${p?g.bs:""}</span></div>
+        <div class="side${aw?" w":""}"><span>${g.a}${j?jersey("White"):""}</span><span class="s">${p?g.as:""}</span></div>
+        <div class="side${bw?" w":""}"><span>${g.b}${j?jersey("Blue"):""}</span><span class="s">${p?g.bs:""}</span></div>
         <div class="loc">Harbor Hill School${g.ff?" · Forfeit, not enough players":""}</div>
       </div><div class="status">${p?(g.ff?"Forfeit":(g.as===g.bs?"Draw":"Final")):""}</div></div>`;
     }).join("");
