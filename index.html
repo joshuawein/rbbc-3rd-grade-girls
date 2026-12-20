@@ -71,7 +71,8 @@ footer{color:var(--muted);font-size:13px}
       <thead><tr><th>#</th><th>Team</th><th>W-L-T</th><th>GP</th><th>PF</th><th>PA</th><th>Diff</th></tr></thead>
       <tbody id="standings"></tbody>
     </table></div>
-    <p class="note">Ranked by win percentage (ties count as half a win). Forfeits are recorded as 1-0. Playoff seeding follows RBBC rules: record, then head-to-head, then record vs. the next highest seed, then coin toss.</p>
+    <p class="note">Ranked by win-loss record (draws count as half a win). Ties are broken by RBBC rules: head-to-head record, then record vs. the highest seed outside the tie, then coin toss. Points for, against, and diff are shown for reference only and never affect the order. Forfeits are recorded as 1-0.</p>
+    <p class="note" id="tienote" hidden></p>
   </section>
 
   <section>
@@ -156,13 +157,54 @@ const jersey = c => `<span class="jersey ${c.toLowerCase()}"><i></i>${c}</span>`
 
 function standings(){
   const s = Object.fromEntries(TEAMS.map(t=>[t,{team:t,w:0,l:0,t:0,pf:0,pa:0}]));
+  const G = [];
   WEEKS.forEach(wk=>(wk.games||[]).filter(played).forEach(g=>{
+    G.push(g);
     const A=s[g.a], B=s[g.b];
     A.pf+=g.as; A.pa+=g.bs; B.pf+=g.bs; B.pa+=g.as;
     if(g.as>g.bs){A.w++;B.l++} else if(g.bs>g.as){B.w++;A.l++} else {A.t++;B.t++}
   }));
-  const pct = r => { const gp=r.w+r.l+r.t; return gp ? (r.w+r.t/2)/gp : 0; };
-  return Object.values(s).sort((x,y)=> pct(y)-pct(x) || (y.pf-y.pa)-(x.pf-x.pa) || x.team.localeCompare(y.team));
+  // Seeding per RBBC rules: win-loss record (draws count as half a win), then head-to-head
+  // record among the tied teams, then record vs. the highest seed outside the tie, then coin toss.
+  // Points for/against/diff never affect the order.
+  const pct = (w,l,t) => { const gp=w+l+t; return gp ? (w+t/2)/gp : null; };
+  const recVs = (team, opps) => { let w=0,l=0,t=0; G.forEach(g=>{
+    let me, op;
+    if(g.a===team && opps.includes(g.b)){me=g.as; op=g.bs}
+    else if(g.b===team && opps.includes(g.a)){me=g.bs; op=g.as}
+    else return;
+    if(me>op) w++; else if(me<op) l++; else t++;
+  }); return pct(w,l,t); };
+  // Split a group by a key (higher is better). null if the key can't separate them.
+  const splitBy = (grp, key) => {
+    const k = grp.map(t=>[t,key(t)]);
+    if(k.some(x=>x[1]==null)) return null;
+    const vals = [...new Set(k.map(x=>x[1]))].sort((a,b)=>b-a);
+    return vals.length<2 ? null : vals.map(v=>k.filter(x=>x[1]===v).map(x=>x[0]));
+  };
+  const overall = r => pct(r.w,r.l,r.t) ?? 0;
+  const tiers = splitBy(TEAMS, t=>overall(s[t])) || [TEAMS.slice()];
+  const groups = []; // ordered; a group with more than one team is a coin-toss tie
+  const resolve = (grp, above, below) => {
+    if(grp.length===1) return [grp];
+    let parts = splitBy(grp, t=>recVs(t, grp.filter(x=>x!==t)));
+    if(!parts){
+      const ref = above.length ? [above[0]] : below;
+      if(ref && ref.length) parts = splitBy(grp, t=>recVs(t, ref));
+    }
+    if(!parts) return [grp.slice().sort((a,b)=>a.localeCompare(b))];
+    const out = []; let ab = above.slice();
+    parts.forEach(p=>{ out.push(...resolve(p, ab, below)); ab = ab.concat(p); });
+    return out;
+  };
+  let seeded = [];
+  tiers.forEach((tier,i)=>{
+    resolve(tier, seeded, tiers[i+1]||[]).forEach(g=>groups.push(g));
+    seeded = groups.flat();
+  });
+  const rows = []; let rank = 1;
+  groups.forEach(g=>{ g.forEach(t=>rows.push(Object.assign(s[t],{rank, tied:g.length>1, tieWith:g}))); rank += g.length; });
+  return rows;
 }
 
 function render(){
@@ -170,8 +212,12 @@ function render(){
   const rows = standings();
   document.getElementById("standings").innerHTML = rows.map((r,i)=>{
     const gp=r.w+r.l+r.t, d=r.pf-r.pa;
-    return `<tr><td class="rank">${i+1}</td><td class="team">${r.team}</td><td class="rec">${r.w}-${r.l}-${r.t}</td><td>${gp}</td><td>${r.pf}</td><td>${r.pa}</td><td>${gp?(d>0?"+":"")+d:"0"}</td></tr>`;
+    return `<tr><td class="rank">${r.tied?"T"+r.rank:r.rank}</td><td class="team">${r.team}</td><td class="rec">${r.w}-${r.l}-${r.t}</td><td>${gp}</td><td>${r.pf}</td><td>${r.pa}</td><td>${gp?(d>0?"+":"")+d:"0"}</td></tr>`;
   }).join("");
+  const ties = [...new Set(rows.filter(r=>r.tied).map(r=>r.tieWith.join(" and ")))];
+  const tn = document.getElementById("tienote");
+  tn.hidden = !ties.length;
+  tn.textContent = ties.map(t=>`${t} are even on record, head-to-head, and record vs. the highest seed outside the tie. If still tied after the regular season, a coin toss decides the seed.`).join(" ");
 
   const ALL = WEEKS.concat(PLAYOFFS);
   const nextIdx = ALL.findIndex(w=>w.games && w.games.some(g=>!played(g)));
